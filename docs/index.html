@@ -121,6 +121,10 @@ function renderShop(){const me=state.me;
  <div class="mut">主題：${esc(me.theme)} · 累計賣出 ${me.totalSold} 金幣 · 世界玩家 ${state.players.length} 家商號</div>
  <div class="row" style="margin-top:8px"><button class="act" onclick="document.querySelector('[data-tab=chat]').click()">💬 去聊天室</button>
  <button class="ghost" id="shareBtn">📤 分享戰績</button><button class="ghost" id="clearSave">🗑️ 清除存檔</button></div></div>
+ <div class="card"><h2>✨ 新增材料（750 金幣）</h2>
+ <div class="mut">重新跟 AI 提要求，生成一種新材料，送 3 份庫存。材料越多，合成組合越多。</div>
+ <input id="newMatReq" placeholder="例如：我要一種會發光的深海珍珠材料">
+ <button class="act" id="addMatBtn" style="width:100%">🤖 花 750 金幣生成新材料</button></div>
  <div class="card"><h2>📦 我的材料</h2><div class="grid">${me.materials.map(m=>`<div class="item">${matCard(m)}</div>`).join("")}</div></div>
  <div class="card"><h2>🎁 加工品倉庫</h2>${me.products.length?me.products.map((p,i)=>`
   <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0">
@@ -128,6 +132,16 @@ function renderShop(){const me=state.me;
   <span><input type="number" id="price${i}" value="${p.value}" style="width:90px;display:inline-block;margin:0">
   <button class="ghost listBtn" data-i="${i}">上架賣給真人</button><button class="ghost sellNpc" data-i="${i}">賣給NPC商人</button></span></div>`).join("")
  :'<div class="mut">還沒有加工品，去「合成」做一件再上架。</div>'}</div>`;
+ $("addMatBtn").onclick=async()=>{
+  if(state.me.money<750)return toast("金幣不夠，新增材料要 750 金幣，先賣貨賺錢");
+  const req=$("newMatReq").value.trim();if(!req)return toast("先寫你想要什麼材料");
+  const btn=$("addMatBtn");btn.disabled=true;btn.textContent="🤖 AI 生成新材料中…";
+  try{
+   const j=parseJSON(await ai(`玩家要求：「${req}」（商號主題：${state.me.theme}，已有材料：${state.me.materials.map(m=>m.name).join("、")}，不要重複）。生成1種新材料，只回JSON：{"name":"材料名","emoji":"一個emoji","desc":"一句介紹","basePrice":10到150整數,"rarity":"普通/精良/稀有"}`));
+   const d=await api("/api/addMaterial",{material:j});
+   toast(`新材料「${d.material.name}」加入！`);await load("force");
+  }catch(e){toast(e.message);btn.disabled=false;btn.textContent="🤖 花 750 金幣生成新材料"}
+ };
  $("clearSave").onclick=()=>{if(confirm("確定清除這支手機的存檔？商號會登出，下次進來要重新開張（伺服器上的商號還在，但這支手機進不去了）")){
   localStorage.removeItem("shangmao_token");location.reload()}};
  $("shareBtn").onclick=()=>{navigator.clipboard?.writeText(`我在《商貿》經營「${me.shopName}」，資產 ${me.money} 金幣，來跟我交易！${location.href}`);toast("戰績已複製")};

@@ -157,6 +157,14 @@ const server=http.createServer(async(req,res)=>{
    db.chat.push({who:"系統",emoji:"🤝",text:`${me.shopName} 向 ${l.shopName} 買下「${l.product.name}」，成交 ${l.price} 金幣！`,at:Date.now()});
    saveDb();return send(res,200,{me:pub(me)});
   }
+  if(url.pathname==="/api/addMaterial"){
+   if(me.money<750)return send(res,400,{error:"金幣不夠，新增材料要 750 金幣"});
+   const m=cleanMats([body.material])[0];if(!m||!m.name)return send(res,400,{error:"材料生成失敗"});
+   if(me.materials.some(x=>x.name===m.name))return send(res,400,{error:"已經有這種材料了，換個要求試試"});
+   me.money-=750;m.id=me.materials.length;me.materials.push(m);me.inv[m.id]=3;
+   db.chat.push({who:"系統",emoji:"✨",text:`${me.shopName} 花 750 金幣引進了新材料「${m.name}」！`,at:Date.now()});
+   saveDb();return send(res,200,{me:pub(me),material:m});
+  }
   if(url.pathname==="/api/gift"){
    const target=Object.values(db.users).find(u=>u.shopName===body.shopName);
    const amt=Math.max(1,Math.min(200,+body.amount||10));
