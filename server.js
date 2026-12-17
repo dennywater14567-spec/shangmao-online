@@ -22,6 +22,17 @@ function saveDb(){clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{
 function daySeed(){const d=new Date(Date.now()+8*3600e3);return d.getUTCFullYear()*372+d.getUTCMonth()*31+d.getUTCDate()}
 function price(m){let h=daySeed();for(const c of m.name)h=(h*31+c.charCodeAt(0))%9973;
  return Math.max(3,Math.round(m.basePrice*(0.7+(h%100)/100)))}
+const NPCS=[{name:"沈萬三",emoji:"🧔"},{name:"胡雪巖",emoji:"🎩"},{name:"阿依莎",emoji:"🧕"},{name:"老掌櫃",emoji:"👴"}];
+const NPC_GOODS=[["聚寶盆","🏺","招財進寶的寶盆"],["夜明珠","🔮","夜裡發光的寶珠"],["千里馬鞍","🐎","日行千里的馬鞍"],["絲綢錦袍","👘","織工精美的錦袍"],["靈丹妙藥","💊","包治百病的靈丹"],["黃金算盤","🧮","商人夢寐以求的算盤"],["異域香水","🌸","遠方運來的香水"],["玄鐵寶劍","⚔️","削鐵如泥的寶劍"]];
+function npcListings(){
+ const seed=Math.floor(Date.now()/3600e3);
+ return NPCS.map((n,i)=>{
+  const g=NPC_GOODS[(seed+i*3)%NPC_GOODS.length];
+  const value=80+((seed*(i+7))%160);
+  return {id:"npc_"+seed+"_"+i,npc:true,shopName:n.name+"（NPC）",emoji:n.emoji,
+   product:{name:g[0],emoji:g[1],desc:g[2],value},price:Math.round(value*0.9)};
+ });
+}
 function pub(u){return{username:u.username,shopName:u.shopName,theme:u.theme,money:u.money,guest:!!u.guest,
  materials:u.materials.map(m=>({...m,price:price(m)})),inv:u.inv,products:u.products,totalSold:u.totalSold||0}}
 function auth(req){const t=(req.headers.authorization||"").replace("Bearer ","");
@@ -58,7 +69,7 @@ const server=http.createServer(async(req,res)=>{
    return send(res,200,{me:me?pub(me):null,chat:db.chat.slice(-60),
     players:Object.values(db.users).map(u=>({shopName:u.shopName,money:u.money,theme:u.theme,guest:!!u.guest}))
      .sort((a,b)=>b.money-a.money),
-    listings:db.listings.filter(l=>!l.sold).slice(-50).reverse()});
+    listings:[...npcListings(),...db.listings.filter(l=>!l.sold).slice(-50).reverse()]});
   }
   if(url.pathname==="/api/guest"){
    if(!body.shopName||!body.materials?.length)return send(res,400,{error:"先填商號名並生成材料"});
@@ -128,6 +139,22 @@ const server=http.createServer(async(req,res)=>{
    if(seller){seller.money+=l.price;seller.totalSold=(seller.totalSold||0)+l.price}
    l.sold=true;
    db.chat.push({who:"系統",emoji:"🤝",text:`${me.shopName} 買下了 ${l.shopName} 的「${l.product.name}」，成交 ${l.price} 金幣！`,at:Date.now()});
+   saveDb();return send(res,200,{me:pub(me)});
+  }
+  if(url.pathname==="/api/sellNpc"){
+   const i=+body.index,prod=me.products[i];if(!prod)return send(res,400,{error:"沒有這件加工品"});
+   const npc=NPCS[Math.floor(Math.random()*NPCS.length)];
+   const price=Math.round(prod.value*(0.9+Math.random()*0.4));
+   me.products.splice(i,1);me.money+=price;me.totalSold=(me.totalSold||0)+price;
+   db.chat.push({who:npc.name+"（NPC）",emoji:npc.emoji,text:`「${prod.name}」我收了，${price} 金幣成交！`,at:Date.now()});
+   saveDb();return send(res,200,{me:pub(me),price,npc:npc.name});
+  }
+  if(url.pathname==="/api/buyNpc"){
+   const l=npcListings().find(x=>x.id===body.id);
+   if(!l)return send(res,400,{error:"這件商品已下架，重新整理看看"});
+   if(me.money<l.price)return send(res,400,{error:"金幣不夠"});
+   me.money-=l.price;me.products.push(l.product);
+   db.chat.push({who:"系統",emoji:"🤝",text:`${me.shopName} 向 ${l.shopName} 買下「${l.product.name}」，成交 ${l.price} 金幣！`,at:Date.now()});
    saveDb();return send(res,200,{me:pub(me)});
   }
   if(url.pathname==="/api/gift"){
