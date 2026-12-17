@@ -61,20 +61,25 @@ function parseJSON(t){t=String(t||"").replace(/```json|```/g,"");
  return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,"$1"))}
 const FALLBACK=[["靈芝","🍄","山中靈藥",30],["玄鐵","⛏️","鍛器礦石",45],["靈泉水","💧","蘊含靈氣",20],["火靈石","🔥","火屬性靈石",60],["青木藤","🌿","堅韌靈藤",25]]
  .map(([name,emoji,desc,basePrice])=>({name,emoji,desc,basePrice,rarity:"普通"}));
-async function load(showWake){
- const t0=Date.now();let wakeTimer=null;
- if(showWake)wakeTimer=setTimeout(()=>{const b=$("banner");b.style.display="block";
+async function load(mode){
+ const wake=mode==="wake",force=mode==="force"||wake;
+ let wakeTimer=null;
+ if(wake)wakeTimer=setTimeout(()=>{const b=$("banner");b.style.display="block";
   b.textContent="📜 正在喚醒伺服器…免費後端睡著時約需 1 分鐘，請不要關閉這一頁。"},3000);
  try{state=await api("/api/state");$("banner").style.display="none";
-  const ae=document.activeElement;
-  const typing=ae&&(ae.tagName==="INPUT"||ae.tagName==="TEXTAREA");
-  if(typing&&!showWake){const st=$("stats");if(state.me)st.innerHTML=`💰 ${state.me.money} 金幣<br><span class="mut">${esc(state.me.shopName)}</span>`}
-  else render()}
- catch(e){if(showWake){const b=$("banner");b.style.display="block";b.textContent="伺服器還沒醒，自動重試中…";
-   setTimeout(()=>load(true),5000)}}
+  if(force)render();
+  else{
+   if(state.me)$("stats").innerHTML=`💰 ${state.me.money} 金幣<br><span class="mut">${esc(state.me.shopName)}</span>`;
+   const box=$("chatBox");
+   if(box&&state.me){const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+    box.innerHTML=state.chat.map(c=>`<div class="msg ${c.who===state.me.shopName?"me":""}"><b>${c.emoji} ${esc(c.who)}</b><br>${esc(c.text)}</div>`).join("");
+    if(nearBottom)box.scrollTop=box.scrollHeight;}
+  }}
+ catch(e){if(wake){const b=$("banner");b.style.display="block";b.textContent="伺服器還沒醒，自動重試中…";
+   setTimeout(()=>load("wake"),5000)}}
  finally{clearTimeout(wakeTimer)}
 }
-setInterval(()=>{if(state&&!document.hidden)load(false)},6000);
+setInterval(()=>{if(state&&!document.hidden)load("poll")},6000);
 function render(){
  const me=state?.me;
  $("stats").innerHTML=me?`💰 ${me.money} 金幣<br><span class="mut">${esc(me.shopName)}</span>`:"";
@@ -103,11 +108,11 @@ function renderStart(){
    if(j.materials?.length>=5){materials=j.materials;theme=j.theme||theme}
   }catch(e){toast("AI 連不上，用本地材料開張")}
   try{const d=await api("/api/guest",{shopName:$("shopName").value.trim()||"無名商號",theme,materials});
-   token=d.token;localStorage.setItem("shangmao_token",token);await load(true);toast("開張成功！去聊天室打招呼吧");
+   token=d.token;localStorage.setItem("shangmao_token",token);await load("wake");toast("開張成功！去聊天室打招呼吧");
   }catch(e){toast(e.message);btn.disabled=false;btn.textContent="🤖 AI 生成 5 種材料，免註冊開張"}
  };
  $("loginBtn").onclick=async()=>{try{const d=await api("/api/login",{username:$("liUser").value,password:$("liPass").value});
-  token=d.token;localStorage.setItem("shangmao_token",token);await load(true)}catch(e){toast(e.message)}};
+  token=d.token;localStorage.setItem("shangmao_token",token);await load("wake")}catch(e){toast(e.message)}};
 }
 function matCard(m){return `<div class="emoji">${m.emoji}</div><b>${esc(m.name)}</b> <span class="mut">${esc(m.rarity)}</span>
  <div class="mut">${esc(m.desc)}</div><div>今日市價 💰${m.price}</div><div>庫存 ${state.me.inv[m.id]||0}</div>`}
@@ -126,14 +131,14 @@ function renderShop(){const me=state.me;
  $("shareBtn").onclick=()=>{navigator.clipboard?.writeText(`我在《商貿》經營「${me.shopName}」，資產 ${me.money} 金幣，來跟我交易！${location.href}`);toast("戰績已複製")};
  document.querySelectorAll(".listBtn").forEach(b=>b.onclick=async()=>{
   try{await api("/api/list",{index:+b.dataset.i,price:+$("price"+b.dataset.i).value});
-   toast("已上架，玩家市場看得到");tab="trade";await load(false)}catch(e){toast(e.message)}});
+   toast("已上架，玩家市場看得到");tab="trade";await load("force")}catch(e){toast(e.message)}});
 }
 function renderMarket(){const me=state.me;
  $("main").innerHTML=`<div class="card"><h2>📈 材料市場</h2><div class="mut">市價每天變。買來合成，或賣原料換現金。</div>
  <div class="grid">${me.materials.map(m=>`<div class="item">${matCard(m)}
  <div class="row"><button class="ghost buy" data-id="${m.id}">買1</button><button class="ghost buy5" data-id="${m.id}">買5</button>
  <button class="ghost sellRaw" data-id="${m.id}">賣1</button></div></div>`).join("")}</div></div>`;
- const act=async(path,body)=>{try{await api(path,body);await load(false)}catch(e){toast(e.message)}};
+ const act=async(path,body)=>{try{await api(path,body);await load("force")}catch(e){toast(e.message)}};
  document.querySelectorAll(".buy").forEach(b=>b.onclick=()=>act("/api/buy",{id:+b.dataset.id,qty:1}));
  document.querySelectorAll(".buy5").forEach(b=>b.onclick=()=>act("/api/buy",{id:+b.dataset.id,qty:5}));
  document.querySelectorAll(".sellRaw").forEach(b=>b.onclick=()=>act("/api/sellRaw",{id:+b.dataset.id,qty:1}));
@@ -152,7 +157,7 @@ function renderCraft(){const me=state.me;
   try{const j=parseJSON(await ai(`用這些材料合成加工品：${mats.map(m=>m.name).join("、")}（主題：${me.theme}）。只回JSON：{"name":"加工品名","emoji":"一個emoji","desc":"一句賣點","multiplier":1.5到3小數}`));
    prod={name:j.name,emoji:j.emoji,desc:j.desc,multiplier:j.multiplier}}catch(e){}
   try{const d=await api("/api/craft",{ids:selCraft,...prod});selCraft=[];
-   toast(`合成成功：${d.prod.name}（估值 ${d.prod.value}）`);tab="shop";await load(false)}
+   toast(`合成成功：${d.prod.name}（估值 ${d.prod.value}）`);tab="shop";await load("force")}
   catch(e){toast(e.message);render()}
  };
 }
@@ -165,7 +170,7 @@ function renderTrade(){
   <span>💰${l.price} <button class="ghost buyL" data-id="${l.id}">買下</button></span></div>`).join("")
  :'<div class="mut">還沒有人上架。你合成一件上架，就是全世界第一件商品！</div>'}</div>`;
  document.querySelectorAll(".buyL").forEach(b=>b.onclick=async()=>{
-  try{await api("/api/buyListing",{id:b.dataset.id});toast("買下了！");await load(false)}catch(e){toast(e.message)}});
+  try{await api("/api/buyListing",{id:b.dataset.id});toast("買下了！");await load("force")}catch(e){toast(e.message)}});
 }
 function renderChat(){const me=state.me;const prev=$("chatInput")?.value||"";
  $("main").innerHTML=`<div class="card"><h2>💬 商會聊天室（真人）</h2>
@@ -176,7 +181,7 @@ function renderChat(){const me=state.me;const prev=$("chatInput")?.value||"";
  <div class="mut">開張、合成、上架、成交都會自動廣播到這裡。</div></div>`;
  const box=$("chatBox");box.scrollTop=box.scrollHeight;
  const send=async()=>{const text=$("chatInput").value.trim();if(!text)return;
-  try{await api("/api/chat",{text});await load(false);
+  try{await api("/api/chat",{text});await load("force");
    const inp=$("chatInput");if(inp)inp.focus()}catch(e){toast(e.message)}};
  $("chatSend").onclick=send;
  $("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
@@ -189,7 +194,7 @@ function renderBoard(){
  <td>${p.shopName!==state.me.shopName?`<button class="ghost gift" data-n="${esc(p.shopName)}">🎁 送10金</button>`:""}</td></tr>`).join("")}
  </table></div>`;
  document.querySelectorAll(".gift").forEach(b=>b.onclick=async()=>{
-  try{await api("/api/gift",{shopName:b.dataset.n,amount:10});toast("送出去了");await load(false)}catch(e){toast(e.message)}});
+  try{await api("/api/gift",{shopName:b.dataset.n,amount:10});toast("送出去了");await load("force")}catch(e){toast(e.message)}});
 }
-load(true);
+load("wake");
 </script></body></html>
