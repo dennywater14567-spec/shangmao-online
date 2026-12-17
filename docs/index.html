@@ -65,7 +65,11 @@ async function load(showWake){
  const t0=Date.now();let wakeTimer=null;
  if(showWake)wakeTimer=setTimeout(()=>{const b=$("banner");b.style.display="block";
   b.textContent="📜 正在喚醒伺服器…免費後端睡著時約需 1 分鐘，請不要關閉這一頁。"},3000);
- try{state=await api("/api/state");$("banner").style.display="none";render()}
+ try{state=await api("/api/state");$("banner").style.display="none";
+  const ae=document.activeElement;
+  const typing=ae&&(ae.tagName==="INPUT"||ae.tagName==="TEXTAREA");
+  if(typing&&!showWake){const st=$("stats");if(state.me)st.innerHTML=`💰 ${state.me.money} 金幣<br><span class="mut">${esc(state.me.shopName)}</span>`}
+  else render()}
  catch(e){if(showWake){const b=$("banner");b.style.display="block";b.textContent="伺服器還沒醒，自動重試中…";
    setTimeout(()=>load(true),5000)}}
  finally{clearTimeout(wakeTimer)}
@@ -163,11 +167,11 @@ function renderTrade(){
  document.querySelectorAll(".buyL").forEach(b=>b.onclick=async()=>{
   try{await api("/api/buyListing",{id:b.dataset.id});toast("買下了！");await load(false)}catch(e){toast(e.message)}});
 }
-function renderChat(){const me=state.me;
+function renderChat(){const me=state.me;const prev=$("chatInput")?.value||"";
  $("main").innerHTML=`<div class="card"><h2>💬 商會聊天室（真人）</h2>
  <div class="chat" id="chatBox">${state.chat.map(c=>`<div class="msg ${c.who===me.shopName?"me":""}">
  <b>${c.emoji} ${esc(c.who)}</b><br>${esc(c.text)}</div>`).join("")}</div>
- <div class="row" style="margin-top:8px"><input id="chatInput" placeholder="跟真人玩家說話…" style="flex:1;margin:0" maxlength="200">
+ <div class="row" style="margin-top:8px"><input id="chatInput" value="${esc(prev)}" placeholder="跟真人玩家說話…" style="flex:1;margin:0" maxlength="200">
  <button class="act" id="chatSend">發送</button></div>
  <div class="mut">開張、合成、上架、成交都會自動廣播到這裡。</div></div>`;
  const box=$("chatBox");box.scrollTop=box.scrollHeight;
