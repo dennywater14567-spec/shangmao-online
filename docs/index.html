@@ -1,0 +1,191 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>商貿 — 真人社交經商</title>
+<style>
+:root{--bg:#171310;--card:#241d17;--line:#4a3a28;--gold:#e8b64c;--txt:#f3e9d2;--mut:#b8a888}
+*{box-sizing:border-box}body{margin:0;font-family:"Noto Serif TC",serif;background:radial-gradient(900px 500px at 50% -100px,#3a2c1a,var(--bg));color:var(--txt)}
+header{position:sticky;top:0;background:rgba(23,19,16,.95);padding:10px 14px;border-bottom:1px solid var(--line);z-index:5}
+h1{margin:0;font-size:26px;letter-spacing:.4em;color:var(--gold);display:inline}
+.stats{float:right;font-size:14px;text-align:right}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;background:#1e1812;position:sticky;top:52px;z-index:5}
+nav button{flex:0 0 auto;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer}
+nav button.on{background:var(--gold);color:#241a08;font-weight:700}
+main{max-width:760px;margin:0 auto;padding:12px 12px 90px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+button.act{background:var(--gold);color:#241a08;border:0;border-radius:10px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font:inherit;cursor:pointer}
+button:disabled{opacity:.45}
+input,textarea{width:100%;background:#171310;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.item{border:1px solid var(--line);border-radius:12px;padding:10px;background:#1e1812;cursor:pointer}
+.item.sel{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.emoji{font-size:34px}.mut{color:var(--mut);font-size:13px}
+.chat{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.msg{background:#1e1812;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:14px}
+.msg.me{align-self:flex-end;background:#3a2c14}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--gold);color:#241a08;padding:10px 18px;border-radius:999px;display:none;z-index:9;font-weight:700;max-width:92vw;text-align:center}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:5px 11px;margin:3px;cursor:pointer;font-size:13px}
+#banner{background:#3a2c14;border:1px solid var(--gold);border-radius:12px;padding:10px;margin-bottom:12px;display:none}
+</style></head><body>
+<header><h1>商貿</h1><div class="stats" id="stats"></div>
+<div class="mut">真人社交 · 合成加工 · 玩家交易</div></header>
+<nav id="nav"></nav>
+<main><div id="banner"></div><div id="main"></div></main><div id="toast"></div>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const API=window.API_BASE||"";
+let token=localStorage.getItem("shangmao_token")||"",state=null,tab="shop",selCraft=[];
+function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",3000)}
+async function api(path,body){
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),75000);
+ try{
+  const r=await fetch(API+path,{method:body?"POST":"GET",signal:ctl.signal,
+   headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
+   body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||"連線失敗");
+  return d;
+ }finally{clearTimeout(timer)}
+}
+async function ai(prompt,maxTokens=700){
+ const r=await fetch("https://api.jarvisclaw.ai/v1/chat/completions",{method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({model:"auto/free",messages:[{role:"system",content:"你是遊戲《商貿》的 AI，只回傳要求的 JSON。"},{role:"user",content:prompt}],temperature:.9,max_tokens:maxTokens})});
+ const d=await r.json();return d.choices?.[0]?.message?.content||"";
+}
+function parseJSON(t){t=String(t||"").replace(/```json|```/g,"");
+ const a=t.indexOf("{"),b=t.lastIndexOf("}");if(a<0||b<a)throw new Error("no json");
+ return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,"$1"))}
+const FALLBACK=[["靈芝","🍄","山中靈藥",30],["玄鐵","⛏️","鍛器礦石",45],["靈泉水","💧","蘊含靈氣",20],["火靈石","🔥","火屬性靈石",60],["青木藤","🌿","堅韌靈藤",25]]
+ .map(([name,emoji,desc,basePrice])=>({name,emoji,desc,basePrice,rarity:"普通"}));
+async function load(showWake){
+ const t0=Date.now();let wakeTimer=null;
+ if(showWake)wakeTimer=setTimeout(()=>{const b=$("banner");b.style.display="block";
+  b.textContent="📜 正在喚醒伺服器…免費後端睡著時約需 1 分鐘，請不要關閉這一頁。"},3000);
+ try{state=await api("/api/state");$("banner").style.display="none";render()}
+ catch(e){if(showWake){const b=$("banner");b.style.display="block";b.textContent="伺服器還沒醒，自動重試中…";
+   setTimeout(()=>load(true),5000)}}
+ finally{clearTimeout(wakeTimer)}
+}
+setInterval(()=>{if(state&&!document.hidden)load(false)},6000);
+function render(){
+ const me=state?.me;
+ $("stats").innerHTML=me?`💰 ${me.money} 金幣<br><span class="mut">${esc(me.shopName)}</span>`:"";
+ const tabs=[["shop","🏪 商號"],["market","📈 市場"],["craft","🔨 合成"],["trade","🛒 玩家市場"],["chat","💬 聊天"],["board","🏆 排行"]];
+ $("nav").innerHTML=me?tabs.map(([k,v])=>`<button data-tab="${k}" class="${tab===k?"on":""}">${v}</button>`).join(""):"";
+ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+ if(!me)return renderStart();
+ ({shop:renderShop,market:renderMarket,craft:renderCraft,trade:renderTrade,chat:renderChat,board:renderBoard}[tab])();
+}
+function renderStart(){
+ $("main").innerHTML=`<div class="card"><h2>🏪 開一家你的商號（真人連線版）</h2>
+ <label>商號名字</label><input id="shopName" value="歸義商號" maxlength="12">
+ <label>跟 AI 說你的要求</label>
+ <textarea id="req" rows="3">我要修仙世界的靈材，能合成丹藥和法器，賣給真人玩家</textarea>
+ <div>${["修仙靈材","古代絲綢","未來科技","魔法藥材","海島香料"].map(k=>`<span class="chip" data-p="${k}">${k}</span>`).join("")}</div>
+ <button class="act" id="guestBtn" style="width:100%;margin-top:10px">🤖 AI 生成 5 種材料，免註冊開張</button>
+ <p class="mut">所有玩家在同一個世界：聊天、上架加工品、買別人的貨、排行榜都是真人。AI 只負責生成材料和合成命名。</p>
+ <hr style="border-color:var(--line)">
+ <label>已有正式帳號登入</label><input id="liUser" placeholder="帳號"><input id="liPass" type="password" placeholder="密碼">
+ <button class="ghost" id="loginBtn">登入</button></div>`;
+ document.querySelectorAll("[data-p]").forEach(c=>c.onclick=()=>$("req").value="我要"+c.dataset.p+"，能合成加工品賣給真人玩家");
+ $("guestBtn").onclick=async()=>{
+  const btn=$("guestBtn");btn.disabled=true;btn.textContent="🤖 AI 生成材料中…（約 10–30 秒）";
+  let materials=FALLBACK,theme=$("req").value.slice(0,20);
+  try{const j=parseJSON(await ai(`玩家要求：「${$("req").value}」。生成5種初始材料，只回JSON：{"theme":"主題名","materials":[{"name":"材料名","emoji":"一個emoji","desc":"一句介紹","basePrice":10到120整數,"rarity":"普通/精良/稀有"}]}`));
+   if(j.materials?.length>=5){materials=j.materials;theme=j.theme||theme}
+  }catch(e){toast("AI 連不上，用本地材料開張")}
+  try{const d=await api("/api/guest",{shopName:$("shopName").value.trim()||"無名商號",theme,materials});
+   token=d.token;localStorage.setItem("shangmao_token",token);await load(true);toast("開張成功！去聊天室打招呼吧");
+  }catch(e){toast(e.message);btn.disabled=false;btn.textContent="🤖 AI 生成 5 種材料，免註冊開張"}
+ };
+ $("loginBtn").onclick=async()=>{try{const d=await api("/api/login",{username:$("liUser").value,password:$("liPass").value});
+  token=d.token;localStorage.setItem("shangmao_token",token);await load(true)}catch(e){toast(e.message)}};
+}
+function matCard(m){return `<div class="emoji">${m.emoji}</div><b>${esc(m.name)}</b> <span class="mut">${esc(m.rarity)}</span>
+ <div class="mut">${esc(m.desc)}</div><div>今日市價 💰${m.price}</div><div>庫存 ${state.me.inv[m.id]||0}</div>`}
+function renderShop(){const me=state.me;
+ $("main").innerHTML=`<div class="card"><h2>🏪 ${esc(me.shopName)}</h2>
+ <div class="mut">主題：${esc(me.theme)} · 累計賣出 ${me.totalSold} 金幣 · 世界玩家 ${state.players.length} 家商號</div>
+ <div class="row" style="margin-top:8px"><button class="act" onclick="document.querySelector('[data-tab=chat]').click()">💬 去聊天室</button>
+ <button class="ghost" id="shareBtn">📤 分享戰績</button></div></div>
+ <div class="card"><h2>📦 我的材料</h2><div class="grid">${me.materials.map(m=>`<div class="item">${matCard(m)}</div>`).join("")}</div></div>
+ <div class="card"><h2>🎁 加工品倉庫</h2>${me.products.length?me.products.map((p,i)=>`
+  <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0">
+  <span><span style="font-size:24px">${p.emoji}</span> <b>${esc(p.name)}</b> <span class="mut">${esc(p.desc)} · 估值 ${p.value}</span></span>
+  <span><input type="number" id="price${i}" value="${p.value}" style="width:90px;display:inline-block;margin:0">
+  <button class="ghost listBtn" data-i="${i}">上架賣給真人</button></span></div>`).join("")
+ :'<div class="mut">還沒有加工品，去「合成」做一件再上架。</div>'}</div>`;
+ $("shareBtn").onclick=()=>{navigator.clipboard?.writeText(`我在《商貿》經營「${me.shopName}」，資產 ${me.money} 金幣，來跟我交易！${location.href}`);toast("戰績已複製")};
+ document.querySelectorAll(".listBtn").forEach(b=>b.onclick=async()=>{
+  try{await api("/api/list",{index:+b.dataset.i,price:+$("price"+b.dataset.i).value});
+   toast("已上架，玩家市場看得到");tab="trade";await load(false)}catch(e){toast(e.message)}});
+}
+function renderMarket(){const me=state.me;
+ $("main").innerHTML=`<div class="card"><h2>📈 材料市場</h2><div class="mut">市價每天變。買來合成，或賣原料換現金。</div>
+ <div class="grid">${me.materials.map(m=>`<div class="item">${matCard(m)}
+ <div class="row"><button class="ghost buy" data-id="${m.id}">買1</button><button class="ghost buy5" data-id="${m.id}">買5</button>
+ <button class="ghost sellRaw" data-id="${m.id}">賣1</button></div></div>`).join("")}</div></div>`;
+ const act=async(path,body)=>{try{await api(path,body);await load(false)}catch(e){toast(e.message)}};
+ document.querySelectorAll(".buy").forEach(b=>b.onclick=()=>act("/api/buy",{id:+b.dataset.id,qty:1}));
+ document.querySelectorAll(".buy5").forEach(b=>b.onclick=()=>act("/api/buy",{id:+b.dataset.id,qty:5}));
+ document.querySelectorAll(".sellRaw").forEach(b=>b.onclick=()=>act("/api/sellRaw",{id:+b.dataset.id,qty:1}));
+}
+function renderCraft(){const me=state.me;
+ $("main").innerHTML=`<div class="card"><h2>🔨 合成加工</h2>
+ <div class="mut">點選 2–3 種材料（各消耗 1 份），AI 命名定價，再上架賣給真人玩家。</div>
+ <div class="grid">${me.materials.map(m=>`<div class="item ${selCraft.includes(m.id)?"sel":""}" data-craft="${m.id}">${matCard(m)}</div>`).join("")}</div>
+ <button class="act" id="craftBtn" style="width:100%;margin-top:10px" ${selCraft.length<2?"disabled":""}>🤖 合成（已選 ${selCraft.length} 種）</button></div>`;
+ document.querySelectorAll("[data-craft]").forEach(el=>el.onclick=()=>{const id=+el.dataset.craft;
+  selCraft=selCraft.includes(id)?selCraft.filter(x=>x!==id):selCraft.length<3?[...selCraft,id]:selCraft;render()});
+ $("craftBtn").onclick=async()=>{
+  const mats=selCraft.map(id=>me.materials[id]);
+  const btn=$("craftBtn");btn.disabled=true;btn.textContent="🤖 AI 設計加工品中…";
+  let prod={name:mats.map(m=>m.name[0]).join("")+"秘製寶盒",emoji:"🎁",desc:"匠心獨運的加工品",multiplier:2};
+  try{const j=parseJSON(await ai(`用這些材料合成加工品：${mats.map(m=>m.name).join("、")}（主題：${me.theme}）。只回JSON：{"name":"加工品名","emoji":"一個emoji","desc":"一句賣點","multiplier":1.5到3小數}`));
+   prod={name:j.name,emoji:j.emoji,desc:j.desc,multiplier:j.multiplier}}catch(e){}
+  try{const d=await api("/api/craft",{ids:selCraft,...prod});selCraft=[];
+   toast(`合成成功：${d.prod.name}（估值 ${d.prod.value}）`);tab="shop";await load(false)}
+  catch(e){toast(e.message);render()}
+ };
+}
+function renderTrade(){
+ $("main").innerHTML=`<div class="card"><h2>🛒 玩家市場</h2>
+ <div class="mut">真人玩家上架的加工品，買下就歸你，可以再高價轉賣。</div>
+ ${state.listings.length?state.listings.map(l=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0">
+  <span><span style="font-size:24px">${l.product.emoji}</span> <b>${esc(l.product.name)}</b>
+  <span class="mut">${esc(l.product.desc)} · 賣家 ${esc(l.shopName)} · 估值 ${l.product.value}</span></span>
+  <span>💰${l.price} <button class="ghost buyL" data-id="${l.id}">買下</button></span></div>`).join("")
+ :'<div class="mut">還沒有人上架。你合成一件上架，就是全世界第一件商品！</div>'}</div>`;
+ document.querySelectorAll(".buyL").forEach(b=>b.onclick=async()=>{
+  try{await api("/api/buyListing",{id:b.dataset.id});toast("買下了！");await load(false)}catch(e){toast(e.message)}});
+}
+function renderChat(){const me=state.me;
+ $("main").innerHTML=`<div class="card"><h2>💬 商會聊天室（真人）</h2>
+ <div class="chat" id="chatBox">${state.chat.map(c=>`<div class="msg ${c.who===me.shopName?"me":""}">
+ <b>${c.emoji} ${esc(c.who)}</b><br>${esc(c.text)}</div>`).join("")}</div>
+ <div class="row" style="margin-top:8px"><input id="chatInput" placeholder="跟真人玩家說話…" style="flex:1;margin:0" maxlength="200">
+ <button class="act" id="chatSend">發送</button></div>
+ <div class="mut">開張、合成、上架、成交都會自動廣播到這裡。</div></div>`;
+ const box=$("chatBox");box.scrollTop=box.scrollHeight;
+ const send=async()=>{const text=$("chatInput").value.trim();if(!text)return;
+  try{await api("/api/chat",{text});await load(false);
+   const inp=$("chatInput");if(inp)inp.focus()}catch(e){toast(e.message)}};
+ $("chatSend").onclick=send;
+ $("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
+}
+function renderBoard(){
+ $("main").innerHTML=`<div class="card"><h2>🏆 商人富豪榜（真人）</h2>
+ <table><tr><th>#</th><th>商號</th><th>主題</th><th>資產</th><th></th></tr>
+ ${state.players.map((p,i)=>`<tr><td>${["👑","🥈","🥉"][i]||i+1}</td><td>${esc(p.shopName)}${p.shopName===state.me.shopName?" ⭐":""}</td>
+ <td class="mut">${esc(p.theme)}</td><td>💰${p.money}</td>
+ <td>${p.shopName!==state.me.shopName?`<button class="ghost gift" data-n="${esc(p.shopName)}">🎁 送10金</button>`:""}</td></tr>`).join("")}
+ </table></div>`;
+ document.querySelectorAll(".gift").forEach(b=>b.onclick=async()=>{
+  try{await api("/api/gift",{shopName:b.dataset.n,amount:10});toast("送出去了");await load(false)}catch(e){toast(e.message)}});
+}
+load(true);
+</script></body></html>
