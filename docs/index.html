@@ -119,6 +119,9 @@ function matCard(m){return `<div class="emoji">${m.emoji}</div><b>${esc(m.name)}
 function renderShop(){const me=state.me;
  $("main").innerHTML=`<div class="card"><h2>🏪 ${esc(me.shopName)}</h2>
  <div class="mut">主題：${esc(me.theme)} · 累計賣出 ${me.totalSold} 金幣 · 世界玩家 ${state.players.length} 家商號</div>
+ <div style="margin-top:6px">🏅 階級：<b>${me.rank?.name||"小販"}</b>（賣價加成 +${Math.round((me.rank?.bonus||0)*100)}%）${me.rank?.next?`<span class="mut">累計賣出 ${me.rank.next.need} 升「${me.rank.next.name}」</span>`:"<span class=mut>已是最高階級</span>"}</div>
+ <div class="card" style="margin:10px 0;background:#2e2113"><b>🏯 明朝今日政策：${state.policy?.name||""}</b><div class="mut">${state.policy?.desc||""}</div>
+ <div>賣價 ${state.policy&&state.policy.sell>=0?"+":""}${Math.round((state.policy?.sell||0)*100)}% · 買價 ${state.policy&&state.policy.buy>=0?"+":""}${Math.round((state.policy?.buy||0)*100)}% · 商稅 ${Math.round(Math.max(0,state.policy?.tax||0)*100)}%</div></div>
  <div class="row" style="margin-top:8px"><button class="act" onclick="document.querySelector('[data-tab=chat]').click()">💬 去聊天室</button>
  <button class="ghost" id="shareBtn">📤 分享戰績</button><button class="ghost" id="clearSave">🗑️ 清除存檔</button></div></div>
  <div class="card"><h2>✨ 新增材料（750 金幣）</h2>

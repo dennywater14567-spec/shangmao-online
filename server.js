@@ -33,8 +33,22 @@ function npcListings(){
    product:{name:g[0],emoji:g[1],desc:g[2],value},price:Math.round(value*0.9)};
  });
 }
+const RANKS=[["小販",0,0],["商人",1000,0.1],["富商",5000,0.25],["豪商",15000,0.45],["商會會長",40000,0.7],["天下首富",100000,1]];
+function rankOf(u){let r=RANKS[0];for(const x of RANKS)if((u.totalSold||0)>=x[1])r=x;return{name:r[0],bonus:r[2],next:RANKS[RANKS.indexOf(r)+1]?{name:RANKS[RANKS.indexOf(r)+1][0],need:RANKS[RANKS.indexOf(r)+1][1]}:null}}
+const POLICIES=[
+ {name:"開海通商",desc:"朝廷開放海禁，海外商船雲集",sell:0.3,buy:-0.1,tax:0},
+ {name:"海禁令",desc:"朝廷嚴禁出海，貨物稀缺但交易受限",sell:0.5,buy:0.3,tax:0.1},
+ {name:"重農抑商",desc:"朝廷打壓商人，商稅加重",sell:0,buy:0.1,tax:0.2},
+ {name:"鄭和下西洋",desc:"寶船隊歸來，異域珍寶湧入市場",sell:0.2,buy:-0.2,tax:0},
+ {name:"鹽鐵專營",desc:"鹽鐵收歸官營，民間材料漲價",sell:0.15,buy:0.25,tax:0},
+ {name:"一條鞭法",desc:"稅制改革，商稅減輕，市場活絡",sell:0.1,buy:-0.05,tax:-0.05},
+ {name:"倭寇侵擾",desc:"沿海倭寇作亂，商路危險但貨價飛漲",sell:0.6,buy:0.2,tax:0},
+ {name:"寶鈔貶值",desc:"大明寶鈔貶值，物價全面上漲",sell:0.4,buy:0.4,tax:0},
+ {name:"市舶司擴建",desc:"市舶司擴大貿易，商人獲利增加",sell:0.25,buy:-0.1,tax:0},
+ {name:"礦稅之禍",desc:"礦監四出徵稅，商人苦不堪言",sell:-0.1,buy:0.15,tax:0.25}];
+function policy(){return POLICIES[daySeed()%POLICIES.length]}
 function pub(u){return{username:u.username,shopName:u.shopName,theme:u.theme,money:u.money,guest:!!u.guest,
- materials:u.materials.map(m=>({...m,price:price(m)})),inv:u.inv,products:u.products,totalSold:u.totalSold||0}}
+ materials:u.materials.map(m=>({...m,price:price(m)})),inv:u.inv,products:u.products,totalSold:u.totalSold||0,rank:rankOf(u),policy:policy()}}
 function auth(req){const t=(req.headers.authorization||"").replace("Bearer ","");
  const un=db.sessions[tokHash(t)];return un?db.users[un]:null}
 function newSession(u){const t=crypto.randomBytes(24).toString("hex");db.sessions[tokHash(t)]=u.username;return t}
@@ -69,7 +83,7 @@ const server=http.createServer(async(req,res)=>{
    return send(res,200,{me:me?pub(me):null,chat:db.chat.slice(-60),
     players:Object.values(db.users).map(u=>({shopName:u.shopName,money:u.money,theme:u.theme,guest:!!u.guest}))
      .sort((a,b)=>b.money-a.money),
-    listings:[...npcListings(),...db.listings.filter(l=>!l.sold).slice(-50).reverse()]});
+    policy:policy(),listings:[...npcListings(),...db.listings.filter(l=>!l.sold).slice(-50).reverse()]});
   }
   if(url.pathname==="/api/guest"){
    if(!body.shopName||!body.materials?.length)return send(res,400,{error:"先填商號名並生成材料"});
@@ -100,7 +114,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(url.pathname==="/api/buy"||url.pathname==="/api/sellRaw"){
    const m=me.materials[body.id];if(!m)return send(res,400,{error:"沒有這種材料"});
-   const q=Math.max(1,Math.min(20,+body.qty||1)),p=price(m);
+   const q=Math.max(1,Math.min(20,+body.qty||1)),p=Math.max(1,Math.round(price(m)*(1+policy().buy)));
    if(url.pathname==="/api/buy"){if(me.money<p*q)return send(res,400,{error:"金幣不夠"});
     me.money-=p*q;me.inv[m.id]=(me.inv[m.id]||0)+q;}
    else{if((me.inv[m.id]||0)<q)return send(res,400,{error:"庫存不夠"});
@@ -112,7 +126,7 @@ const server=http.createServer(async(req,res)=>{
    if(ids.length<2)return send(res,400,{error:"至少選 2 種材料"});
    for(const id of ids)if(!(me.inv[id]>0))return send(res,400,{error:"材料庫存不夠"});
    const base=ids.reduce((a,id)=>a+price(me.materials[id]),0);
-   const value=Math.round(base*Math.max(1.3,Math.min(3.2,+body.multiplier||2)));
+   const value=Math.round(base*Math.max(2,Math.min(4.5,(+body.multiplier||2)*1.5)));
    ids.forEach(id=>me.inv[id]--);
    const prod={name:String(body.name||"加工品").slice(0,12),emoji:String(body.emoji||"🎁").slice(0,2),
     desc:String(body.desc||"").slice(0,40),value};
@@ -144,7 +158,7 @@ const server=http.createServer(async(req,res)=>{
   if(url.pathname==="/api/sellNpc"){
    const i=+body.index,prod=me.products[i];if(!prod)return send(res,400,{error:"沒有這件加工品"});
    const npc=NPCS[Math.floor(Math.random()*NPCS.length)];
-   const price=Math.round(prod.value*(0.9+Math.random()*0.4));
+   const pol=policy();const price=Math.max(1,Math.round(prod.value*(1.2+Math.random()*0.6)*(1+rankOf(me).bonus+pol.sell)*(1-Math.max(0,pol.tax))));
    me.products.splice(i,1);me.money+=price;me.totalSold=(me.totalSold||0)+price;
    db.chat.push({who:npc.name+"（NPC）",emoji:npc.emoji,text:`「${prod.name}」我收了，${price} 金幣成交！`,at:Date.now()});
    saveDb();return send(res,200,{me:pub(me),price,npc:npc.name});
