@@ -112,7 +112,7 @@ const server=http.createServer(async(req,res)=>{
     if(String(body.password||"").length<6)return send(res,400,{error:"密碼至少 6 碼"});
     if(db.users[un])return send(res,400,{error:"帳號已被使用"});
     const old=me.username;delete db.users[old];me.username=un;me.guest=false;
-    me.salt=crypto.randomBytes(8).toString("hex");me.pass=hash(me.salt+body.password);
+    me.salt=crypto.randomBytes(8).toString("hex");me.pass=hash(body.password,me.salt);
     db.users[un]=me;
     for(const k in db.sessions)if(db.sessions[k]===old)db.sessions[k]=un;
     db.listings.forEach(l=>{if(l.seller===old)l.seller=un});
