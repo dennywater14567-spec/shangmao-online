@@ -123,7 +123,7 @@ function renderShop(){const me=state.me;
  <div class="card" style="margin:10px 0;background:#2e2113"><b>🏯 明朝今日政策：${state.policy?.name||""}</b><div class="mut">${state.policy?.desc||""}</div>
  <div>賣價 ${state.policy&&state.policy.sell>=0?"+":""}${Math.round((state.policy?.sell||0)*100)}% · 買價 ${state.policy&&state.policy.buy>=0?"+":""}${Math.round((state.policy?.buy||0)*100)}% · 商稅 ${Math.round(Math.max(0,state.policy?.tax||0)*100)}%</div></div>
  <div class="row" style="margin-top:8px"><button class="act" onclick="document.querySelector('[data-tab=chat]').click()">💬 去聊天室</button>
- <button class="ghost" id="shareBtn">📤 分享戰績</button><button class="ghost" id="clearSave">🗑️ 清除存檔</button></div></div>
+ <button class="ghost" id="shareBtn">📤 分享戰績</button><button class="ghost" id="logoutBtn">🚪 登出</button><button class="ghost" id="clearSave">🗑️ 清除存檔</button></div></div>
  <div class="card"><h2>✨ 新增材料（750 金幣）</h2>
  <div class="mut">重新跟 AI 提要求，生成一種新材料，送 3 份庫存。材料越多，合成組合越多。</div>
  <input id="newMatReq" placeholder="例如：我要一種會發光的深海珍珠材料">
@@ -152,6 +152,8 @@ function renderShop(){const me=state.me;
    toast(`新材料「${d.material.name}」加入！`);await load("force");
   }catch(e){toast(e.message);btn.disabled=false;btn.textContent="🤖 花 750 金幣生成新材料"}
  };
+ $("logoutBtn").onclick=()=>{if(confirm(state.me.guest?"你是免註冊商號，登出後將無法再登入這家商號！建議先綁定帳號。確定登出？":"確定登出？之後用帳號密碼登入即可。")){localStorage.removeItem("shangmao_token");location.reload()}};
+ const cb=$("claimBtn");if(cb)cb.onclick=async()=>{try{await api("/api/claim",{username:$("claimUser").value,password:$("claimPass").value});toast("綁定成功！以後用這個帳號登入");load("force")}catch(e){toast(e.message)}};
  $("clearSave").onclick=()=>{if(confirm("確定清除這支手機的存檔？商號會登出，下次進來要重新開張（伺服器上的商號還在，但這支手機進不去了）")){
   localStorage.removeItem("shangmao_token");location.reload()}};
  $("shareBtn").onclick=()=>{navigator.clipboard?.writeText(`我在《商貿》經營「${me.shopName}」，資產 ${me.money} 金幣，來跟我交易！${location.href}`);toast("戰績已複製")};

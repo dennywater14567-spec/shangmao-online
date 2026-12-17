@@ -117,6 +117,19 @@ Deno.serve(async (req) => {
       return send(200, { token: t, me: pub(u) });
     }
     if (!me) return send(401, { error: "先開商號" });
+    if (path === "/api/claim") {
+      const un = String(body.username || "").toLowerCase();
+      if (!/^[a-z0-9_]{3,20}$/.test(un)) return send(400, { error: "帳號要 3–20 個英文小寫/數字/底線" });
+      if (String(body.password || "").length < 6) return send(400, { error: "密碼至少 6 碼" });
+      if (db.users[un]) return send(400, { error: "帳號已被使用" });
+      const old = me.username;
+      delete db.users[old]; me.username = un; me.guest = false;
+      me.salt = rand(8); me.pass = await sha256(me.salt + body.password);
+      db.users[un] = me;
+      for (const k in db.sessions) if (db.sessions[k] === old) db.sessions[k] = un;
+      db.listings.forEach((l: any) => { if (l.seller === old) l.seller = un; });
+      await saveDb(db); return send(200, { me: pub(me) });
+    }
     if (path === "/api/chat") {
       const text = String(body.text || "").trim().slice(0, 200);
       if (!text) return send(400, { error: "訊息不能空" });
