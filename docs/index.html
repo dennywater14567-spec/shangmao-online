@@ -179,17 +179,22 @@ function renderMarket(){const me=state.me;
 }
 function renderCraft(){const me=state.me;
  $("main").innerHTML=`<div class="card"><h2>🔨 合成加工</h2>
- <div class="mut">點選 2–3 種材料（各消耗 1 份），AI 命名定價，再上架賣給真人玩家。</div>
+ <div class="mut">點選 2–3 種材料（各消耗 1 份）。相同配方永遠出相同東西，第一次 AI 定名後記進配方書。</div>
  <div class="grid">${me.materials.map(m=>`<div class="item ${selCraft.includes(m.id)?"sel":""}" data-craft="${m.id}">${matCard(m)}</div>`).join("")}</div>
  <button class="act" id="craftBtn" style="width:100%;margin-top:10px" ${selCraft.length<2?"disabled":""}>🤖 合成（已選 ${selCraft.length} 種）</button></div>`;
  document.querySelectorAll("[data-craft]").forEach(el=>el.onclick=()=>{const id=+el.dataset.craft;
   selCraft=selCraft.includes(id)?selCraft.filter(x=>x!==id):selCraft.length<3?[...selCraft,id]:selCraft;render()});
  $("craftBtn").onclick=async()=>{
   const mats=selCraft.map(id=>me.materials[id]);
-  const btn=$("craftBtn");btn.disabled=true;btn.textContent="🤖 AI 設計加工品中…";
-  let prod={name:mats.map(m=>m.name[0]).join("")+"秘製寶盒",emoji:"🎁",desc:"匠心獨運的加工品",multiplier:2};
-  try{const j=parseJSON(await ai(`用這些材料合成加工品：${mats.map(m=>m.name).join("、")}（主題：${me.theme}）。只回JSON：{"name":"加工品名","emoji":"一個emoji","desc":"一句賣點","multiplier":1.5到3小數}`));
-   prod={name:j.name,emoji:j.emoji,desc:j.desc,multiplier:j.multiplier}}catch(e){}
+  const btn=$("craftBtn");btn.disabled=true;
+  const key=mats.map(m=>m.name).sort().join("+");
+  const known=(me.recipes||{})[key];
+  let prod;
+  if(known){btn.textContent="🔨 照配方合成中…";prod={name:known.name,emoji:known.emoji,desc:known.desc,multiplier:known.multiplier}}
+  else{btn.textContent="🤖 AI 設計加工品中…（新配方）";
+   prod={name:mats.map(m=>m.name[0]).join("")+"秘製寶盒",emoji:"🎁",desc:"匠心獨運的加工品",multiplier:2};
+   try{const j=parseJSON(await ai(`用這些材料合成加工品：${mats.map(m=>m.name).join("、")}（主題：${me.theme}）。只回JSON：{"name":"加工品名","emoji":"一個emoji","desc":"一句賣點","multiplier":1.5到3小數}`));
+    prod={name:j.name,emoji:j.emoji,desc:j.desc,multiplier:j.multiplier}}catch(e){}}
   try{const d=await api("/api/craft",{ids:selCraft,...prod});selCraft=[];
    toast(`合成成功：${d.prod.name}（估值 ${d.prod.value}）`);tab="shop";await load("force")}
   catch(e){toast(e.message);render()}

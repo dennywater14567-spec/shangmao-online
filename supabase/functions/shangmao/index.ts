@@ -19,7 +19,7 @@ async function loadDb() {
   });
   const rows = await r.json();
   const db = rows[0]?.data ?? { users: {}, sessions: {}, chat: [], listings: [] };
-  db.users ??= {}; db.sessions ??= {}; db.chat ??= []; db.listings ??= [];
+  db.users ??= {}; db.sessions ??= {}; db.chat ??= []; db.listings ??= []; db.recipes ??= {};
   return db;
 }
 async function saveDb(db: any) {
@@ -58,7 +58,7 @@ const POLICIES=[
 function policy(){return POLICIES[daySeed()%POLICIES.length]}
 function pub(u: any) {
   return { username: u.username, shopName: u.shopName, theme: u.theme, money: u.money, guest: !!u.guest,
-    materials: u.materials.map((m: any) => ({ ...m, price: price(m) })), inv: u.inv, products: u.products, totalSold: u.totalSold || 0, rank: rankOf(u), policy: policy() };
+    materials: u.materials.map((m: any) => ({ ...m, price: price(m) })), inv: u.inv, products: u.products, totalSold: u.totalSold || 0, rank: rankOf(u), policy: policy(), };
 }
 function cleanMats(mats: any[]) {
   return (mats || []).slice(0, 5).map((m: any, i: number) => ({ id: i, name: String(m.name || "材料").slice(0, 10),
@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
   }
   try {
     if (path === "/api/state") {
-      return send(200, { me: me ? pub(me) : null, chat: db.chat.slice(-60),
+      return send(200, { me: me ? { ...pub(me), recipes: db.recipes } : null, chat: db.chat.slice(-60),
         players: Object.values(db.users).map((u: any) => ({ shopName: u.shopName, money: u.money, theme: u.theme, guest: !!u.guest }))
           .sort((a: any, b: any) => b.money - a.money),
         policy: policy(), listings: [...npcListings(), ...db.listings.filter((l: any) => !l.sold).slice(-50).reverse()] });
@@ -153,11 +153,19 @@ Deno.serve(async (req) => {
       const ids = [...new Set(body.ids || [])].slice(0, 3) as number[];
       if (ids.length < 2) return send(400, { error: "至少選 2 種材料" });
       for (const id of ids) if (!(me.inv[id] > 0)) return send(400, { error: "材料庫存不夠" });
+      const key = ids.map((id) => me.materials[id].name).sort().join("+");
+      db.recipes ??= {};
+      let tpl = db.recipes[key];
+      if (!tpl) {
+        tpl = { name: String(body.name || "加工品").slice(0, 12), emoji: String(body.emoji || "🎁").slice(0, 2),
+          desc: String(body.desc || "").slice(0, 40),
+          multiplier: Math.max(2, Math.min(4.5, (+body.multiplier || 2) * 1.5)) };
+        db.recipes[key] = tpl;
+      }
       const base = ids.reduce((a, id) => a + price(me.materials[id]), 0);
-      const value = Math.round(base * Math.max(2, Math.min(4.5, (+body.multiplier || 2) * 1.5)));
+      const value = Math.round(base * tpl.multiplier);
       ids.forEach((id) => me.inv[id]--);
-      const prod = { name: String(body.name || "加工品").slice(0, 12), emoji: String(body.emoji || "🎁").slice(0, 2),
-        desc: String(body.desc || "").slice(0, 40), value };
+      const prod = { name: tpl.name, emoji: tpl.emoji, desc: tpl.desc, value };
       me.products.push(prod);
       db.chat.push({ who: "系統", emoji: "🔨", text: `${me.shopName} 合成了「${prod.name}」，估值 ${value} 金幣！`, at: Date.now() });
       await saveDb(db); return send(200, { me: pub(me), prod });

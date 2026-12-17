@@ -9,7 +9,7 @@ async function loadDb(){
   const r=await fetch(`${SUPA_URL}/rest/v1/shangmao_store?id=eq.main&select=data`,{headers:supaHeaders()});
   const rows=await r.json(); if(rows[0])db=rows[0].data;
  }else if(fs.existsSync("db.json"))db=JSON.parse(fs.readFileSync("db.json","utf8"));
- db.users??={};db.sessions??={};db.chat??=[];db.listings??=[];
+ db.users??={};db.sessions??={};db.chat??=[];db.listings??=[];db.recipes??={};
 }
 function supaHeaders(){const h={apikey:SUPA_KEY,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"};
  if(!SUPA_KEY.startsWith("sb_secret_"))h.Authorization=`Bearer ${SUPA_KEY}`;return h}
@@ -80,7 +80,7 @@ const server=http.createServer(async(req,res)=>{
  const me=auth(req);
  try{
   if(url.pathname==="/api/state"){
-   return send(res,200,{me:me?pub(me):null,chat:db.chat.slice(-60),
+   return send(res,200,{me:me?{...pub(me),recipes:db.recipes}:null,chat:db.chat.slice(-60),
     players:Object.values(db.users).map(u=>({shopName:u.shopName,money:u.money,theme:u.theme,guest:!!u.guest}))
      .sort((a,b)=>b.money-a.money),
     policy:policy(),listings:[...npcListings(),...db.listings.filter(l=>!l.sold).slice(-50).reverse()]});
@@ -137,11 +137,14 @@ const server=http.createServer(async(req,res)=>{
    const ids=[...new Set(body.ids||[])].slice(0,3);
    if(ids.length<2)return send(res,400,{error:"至少選 2 種材料"});
    for(const id of ids)if(!(me.inv[id]>0))return send(res,400,{error:"材料庫存不夠"});
+   const key=ids.map(id=>me.materials[id].name).sort().join("+");
+   db.recipes??={};let tpl=db.recipes[key];
+   if(!tpl){tpl={name:String(body.name||"加工品").slice(0,12),emoji:String(body.emoji||"🎁").slice(0,2),
+    desc:String(body.desc||"").slice(0,40),multiplier:Math.max(2,Math.min(4.5,(+body.multiplier||2)*1.5))};db.recipes[key]=tpl}
    const base=ids.reduce((a,id)=>a+price(me.materials[id]),0);
-   const value=Math.round(base*Math.max(2,Math.min(4.5,(+body.multiplier||2)*1.5)));
+   const value=Math.round(base*tpl.multiplier);
    ids.forEach(id=>me.inv[id]--);
-   const prod={name:String(body.name||"加工品").slice(0,12),emoji:String(body.emoji||"🎁").slice(0,2),
-    desc:String(body.desc||"").slice(0,40),value};
+   const prod={name:tpl.name,emoji:tpl.emoji,desc:tpl.desc,value};
    me.products.push(prod);
    db.chat.push({who:"系統",emoji:"🔨",text:`${me.shopName} 合成了「${prod.name}」，估值 ${value} 金幣！`,at:Date.now()});
    saveDb();return send(res,200,{me:pub(me),prod});
