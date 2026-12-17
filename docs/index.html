@@ -46,7 +46,7 @@ async function api(path,body){
    headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},
    body:body?JSON.stringify(body):undefined});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.error||"連線失敗");
+  if(!r.ok)throw new Error(d.error==="unknown"?"後端更新中，幾分鐘後再試（錢不會被扣）":(d.error||"連線失敗"));
   return d;
  }finally{clearTimeout(timer)}
 }
