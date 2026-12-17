@@ -124,6 +124,9 @@ function renderShop(){const me=state.me;
  <div>賣價 ${state.policy&&state.policy.sell>=0?"+":""}${Math.round((state.policy?.sell||0)*100)}% · 買價 ${state.policy&&state.policy.buy>=0?"+":""}${Math.round((state.policy?.buy||0)*100)}% · 商稅 ${Math.round(Math.max(0,state.policy?.tax||0)*100)}%</div></div>
  <div class="row" style="margin-top:8px"><button class="act" onclick="document.querySelector('[data-tab=chat]').click()">💬 去聊天室</button>
  <button class="ghost" id="shareBtn">📤 分享戰績</button><button class="ghost" id="logoutBtn">🚪 登出</button><button class="ghost" id="clearSave">🗑️ 清除存檔</button></div></div>
+ ${me.guest?`<div class="card"><h2>🔐 綁定正式帳號</h2><div class="mut">現在是免註冊商號，綁定後換手機也能登入，金幣材料都不變。</div>
+ <input id="claimUser" placeholder="帳號（3-20 英文小寫/數字）"><input id="claimPass" type="password" placeholder="密碼（至少 6 碼）">
+ <button class="act" id="claimBtn" style="width:100%">綁定帳號</button></div>`:`<div class="card"><h2>🔐 正式帳號：${esc(me.username)}</h2><div class="mut">登出後用帳號密碼即可登入回來。</div></div>`}
  <div class="card"><h2>✨ 新增材料（750 金幣）</h2>
  <div class="mut">重新跟 AI 提要求，生成一種新材料，送 3 份庫存。材料越多，合成組合越多。</div>
  <input id="newMatReq" placeholder="例如：我要一種會發光的深海珍珠材料">
