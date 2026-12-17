@@ -162,8 +162,8 @@ Deno.serve(async (req) => {
           multiplier: Math.max(2, Math.min(4.5, (+body.multiplier || 2) * 1.5)) };
         db.recipes[key] = tpl;
       }
-      const base = ids.reduce((a, id) => a + price(me.materials[id]), 0);
-      const value = Math.round(base * tpl.multiplier);
+      if (!tpl.value) tpl.value = Math.round(ids.reduce((a, id) => a + price(me.materials[id]), 0) * tpl.multiplier);
+      const value = tpl.value;
       ids.forEach((id) => me.inv[id]--);
       const prod = { name: tpl.name, emoji: tpl.emoji, desc: tpl.desc, value };
       me.products.push(prod);
