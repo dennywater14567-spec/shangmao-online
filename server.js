@@ -106,6 +106,18 @@ const server=http.createServer(async(req,res)=>{
    const token=newSession(u);saveDb();return send(res,200,{token,me:pub(u)});
   }
   if(!me)return send(res,401,{error:"先開商號"});
+  if(url.pathname==="/api/claim"){
+    const un=String(body.username||"").toLowerCase();
+    if(!/^[a-z0-9_]{3,20}$/.test(un))return send(res,400,{error:"帳號要 3–20 個英文小寫/數字/底線"});
+    if(String(body.password||"").length<6)return send(res,400,{error:"密碼至少 6 碼"});
+    if(db.users[un])return send(res,400,{error:"帳號已被使用"});
+    const old=me.username;delete db.users[old];me.username=un;me.guest=false;
+    me.salt=crypto.randomBytes(8).toString("hex");me.pass=hash(me.salt+body.password);
+    db.users[un]=me;
+    for(const k in db.sessions)if(db.sessions[k]===old)db.sessions[k]=un;
+    db.listings.forEach(l=>{if(l.seller===old)l.seller=un});
+    saveDb();return send(res,200,{me:pub(me)});
+  }
   if(url.pathname==="/api/chat"){
    const text=String(body.text||"").trim().slice(0,200);
    if(!text)return send(res,400,{error:"訊息不能空"});
