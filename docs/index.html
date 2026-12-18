@@ -165,7 +165,7 @@ function renderShop(){const me=state.me;
    let mats=null,lastErr=null;
    for(let attempt=1;attempt<=3&&!mats;attempt++){
     btn.textContent=`🤖 AI 生成新主題材料中…（第 ${attempt} 次）`;
-    try{const j=parseJSON(await ai(`玩家要求：「${req}」（已有材料：${state.me.materials.map(m=>m.name).join("、")}，不要重複）。生成5種材料，只回JSON陣列：[{"name":"材料名","emoji":"一個emoji","desc":"一句介紹","basePrice":10到150整數,"rarity":"普通/精良/稀有"}]`));
+    try{const j=parseJSON(await ai(`玩家要求：「${req}」（已有材料：${state.me.materials.map(m=>m.name).join("、")}，不要重複）。生成5種材料，只回JSON：{"materials":[{"name":"材料名","emoji":"一個emoji","desc":"一句介紹","basePrice":10到150整數,"rarity":"普通/精良/稀有"}]}` ,1200));
      const arr=Array.isArray(j)?j:j.materials;if(arr&&arr.length&&arr[0].name)mats=arr;else throw new Error("AI 回傳格式不對");
     }catch(e){lastErr=e}
    }
