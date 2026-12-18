@@ -127,6 +127,20 @@ function renderShop(){const me=state.me;
  ${me.guest?`<div class="card"><h2>🔐 綁定正式帳號</h2><div class="mut">現在是免註冊商號，綁定後換手機也能登入，金幣材料都不變。</div>
  <input id="claimUser" placeholder="帳號（3-20 英文小寫/數字）"><input id="claimPass" type="password" placeholder="密碼（至少 6 碼）">
  <button class="act" id="claimBtn" style="width:100%">綁定帳號</button></div>`:`<div class="card"><h2>🔐 正式帳號：${esc(me.username)}</h2><div class="mut">登出後用帳號密碼即可登入回來。</div></div>`}
+ <div class="card"><h2>📜 朝廷訂單（每日更新）</h2>
+ ${(me.orders||[]).length?me.orders.map(o=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0">
+  <span>${o.emoji} <b>${esc(o.name)}</b> ×${o.qty} <span class="mut">你有 ${o.have} 件</span></span>
+  <span><b>${o.reward} 金幣</b> ${o.done?'<span class="mut">✅ 已交貨</span>':`<button class="ghost deliverBtn" data-i="${o.index}">交貨領賞</button>`}</span></div>`).join("")
+ :'<div class="mut">先合成出第一種加工品，明天就有訂單了。</div>'}</div>
+ <div class="card"><h2>🏬 分店（${me.branches||0} 家）· 📖 配方圖鑑（${me.discovered||0} 種）</h2>
+ <div class="mut">每家分店每小時自動賺 60 金幣，離線累積最多 24 小時。圖鑑集滿 5/10/20 種配方獎勵 500/1500/4000 金幣。</div>
+ <div class="row" style="margin-top:8px"><button class="act" id="branchBtn">開分店（${me.branchCost} 金幣）</button>
+ <button class="ghost" id="claimIncomeBtn">領取分店收入（${me.pendingIncome||0} 金幣）</button></div></div>
+ <div class="card"><h2>🏢 集團系統（2500 金幣）</h2>
+ <div class="mut">創建新主題集團，AI 生成 5 種全新材料加入你的材料庫，可以和舊材料跨主題合成。${(me.groups||[]).length?"已有集團："+me.groups.map(g=>esc(g.name)).join("、"):""}</div>
+ <input id="groupName" placeholder="集團名，例如：修仙集團">
+ <input id="groupReq" placeholder="新主題要求，例如：我要修仙世界的靈材，能合成丹藥">
+ <button class="act" id="groupBtn" style="width:100%">🤖 花 2500 金幣創建集團</button></div>
  <div class="card"><h2>✨ 新增材料（750 金幣）</h2>
  <div class="mut">重新跟 AI 提要求，生成一種新材料，送 3 份庫存。材料越多，合成組合越多。</div>
  <input id="newMatReq" placeholder="例如：我要一種會發光的深海珍珠材料">
@@ -138,6 +152,28 @@ function renderShop(){const me=state.me;
   <span><input type="number" id="price${i}" value="${p.value}" style="width:90px;display:inline-block;margin:0">
   <button class="ghost listBtn" data-i="${i}">上架賣給真人</button><button class="ghost sellNpc" data-i="${i}">賣給NPC商人</button></span></div>`).join("")
  :'<div class="mut">還沒有加工品，去「合成」做一件再上架。</div>'}</div>`;
+ document.querySelectorAll(".deliverBtn").forEach(b=>b.onclick=async()=>{
+  try{const d=await api("/api/deliverOrder",{index:+b.dataset.i});toast(`訂單完成，+${d.reward} 金幣！`);await load("force")}catch(e){toast(e.message)}});
+ $("branchBtn").onclick=async()=>{try{await api("/api/buyBranch",{});toast("分店開好了！");await load("force")}catch(e){toast(e.message)}};
+ $("claimIncomeBtn").onclick=async()=>{try{const d=await api("/api/claimIncome",{});toast(`領取分店收入 +${d.amount} 金幣`);await load("force")}catch(e){toast(e.message)}};
+ $("groupBtn").onclick=async()=>{
+  if(state.me.money<2500)return toast("金幣不夠，創建集團要 2500");
+  const gname=$("groupName").value.trim(),req=$("groupReq").value.trim();
+  if(!gname||!req)return toast("先填集團名和新主題要求");
+  const btn=$("groupBtn");btn.disabled=true;btn.textContent="🤖 AI 生成新主題材料中…";
+  try{
+   let mats=null,lastErr=null;
+   for(let attempt=1;attempt<=3&&!mats;attempt++){
+    btn.textContent=`🤖 AI 生成新主題材料中…（第 ${attempt} 次）`;
+    try{const j=parseJSON(await ai(`玩家要求：「${req}」（已有材料：${state.me.materials.map(m=>m.name).join("、")}，不要重複）。生成5種材料，只回JSON陣列：[{"name":"材料名","emoji":"一個emoji","desc":"一句介紹","basePrice":10到150整數,"rarity":"普通/精良/稀有"}]`));
+     const arr=Array.isArray(j)?j:j.materials;if(arr&&arr.length&&arr[0].name)mats=arr;else throw new Error("AI 回傳格式不對");
+    }catch(e){lastErr=e}
+   }
+   if(!mats)throw new Error("AI 生成失敗（"+(lastErr?.message||"未知")+"），錢沒有扣，再按一次試試");
+   const d=await api("/api/createGroup",{name:gname,theme:req,materials:mats});
+   toast(`集團「${gname}」創建成功，新增 ${d.added} 種材料！`);await load("force");
+  }catch(e){toast(e.message);btn.disabled=false;btn.textContent="🤖 花 2500 金幣創建集團"}
+ };
  $("addMatBtn").onclick=async()=>{
   if(state.me.money<750)return toast("金幣不夠，新增材料要 750 金幣，先賣貨賺錢");
   const req=$("newMatReq").value.trim();if(!req)return toast("先寫你想要什麼材料");

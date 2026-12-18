@@ -56,9 +56,23 @@ const POLICIES=[
  {name:"市舶司擴建",desc:"市舶司擴大貿易，商人獲利增加",sell:0.25,buy:-0.1,tax:0},
  {name:"礦稅之禍",desc:"礦監四出徵稅，商人苦不堪言",sell:-0.1,buy:0.15,tax:0.25}];
 function policy(){return POLICIES[daySeed()%POLICIES.length]}
+function branchRate(u){return (u.branches||0)*60}
+function pendingIncome(u){if(!u.branches)return 0;const hrs=Math.min(24,(Date.now()-(u.lastClaim||Date.now()))/3600e3);return Math.floor(hrs*branchRate(u))}
+function ordersFor(recipes,u){
+ const entries=Object.entries(recipes||{}).filter((e)=>e[1].value);
+ if(!entries.length)return[];
+ const seed=daySeed();const out=[];
+ for(let i=0;i<Math.min(3,entries.length);i++){
+  const e=entries[(seed+i*7)%entries.length];const qty=1+((seed+i)%2);
+  out.push({index:i,name:e[1].name,emoji:e[1].emoji,qty,reward:Math.round(e[1].value*qty*2.5),
+   done:(u.ordersDone||[]).includes(seed+"_"+i),
+   have:(u.products||[]).filter((p)=>p.name===e[1].name).length});
+ }
+ return out;
+}
 function pub(u: any) {
   return { username: u.username, shopName: u.shopName, theme: u.theme, money: u.money, guest: !!u.guest,
-    materials: u.materials.map((m: any) => ({ ...m, price: price(m) })), inv: u.inv, products: u.products, totalSold: u.totalSold || 0, rank: rankOf(u), policy: policy(), };
+    materials: u.materials.map((m: any) => ({ ...m, price: price(m) })), inv: u.inv, products: u.products, totalSold: u.totalSold || 0, rank: rankOf(u), policy: policy(), branches: u.branches||0, branchCost: 2000*((u.branches||0)+1), pendingIncome: pendingIncome(u), groups: u.groups||[], discovered: (u.discovered||[]).length };
 }
 function cleanMats(mats: any[]) {
   return (mats || []).slice(0, 5).map((m: any, i: number) => ({ id: i, name: String(m.name || "材料").slice(0, 10),
@@ -88,7 +102,7 @@ Deno.serve(async (req) => {
   }
   try {
     if (path === "/api/state") {
-      return send(200, { me: me ? { ...pub(me), recipes: db.recipes } : null, chat: db.chat.slice(-60),
+      return send(200, { me: me ? { ...pub(me), recipes: db.recipes, orders: ordersFor(db.recipes, me) } : null, chat: db.chat.slice(-60),
         players: Object.values(db.users).map((u: any) => ({ shopName: u.shopName, money: u.money, theme: u.theme, guest: !!u.guest }))
           .sort((a: any, b: any) => b.money - a.money),
         policy: policy(), listings: [...npcListings(), ...db.listings.filter((l: any) => !l.sold).slice(-50).reverse()] });
@@ -167,6 +181,14 @@ Deno.serve(async (req) => {
       ids.forEach((id) => me.inv[id]--);
       const prod = { name: tpl.name, emoji: tpl.emoji, desc: tpl.desc, value };
       me.products.push(prod);
+      me.discovered = me.discovered || [];
+      if (!me.discovered.includes(key)) {
+        me.discovered.push(key);
+        for (const [need, prize] of [[5, 500], [10, 1500], [20, 4000]] as any) {
+          if (me.discovered.length === need) { me.money += prize;
+            db.chat.push({ who: "系統", emoji: "📖", text: `${me.shopName} 配方圖鑑集滿 ${need} 種，獎勵 ${prize} 金幣！`, at: Date.now() }); }
+        }
+      }
       db.chat.push({ who: "系統", emoji: "🔨", text: `${me.shopName} 合成了「${prod.name}」，估值 ${value} 金幣！`, at: Date.now() });
       await saveDb(db); return send(200, { me: pub(me), prod });
     }
@@ -214,6 +236,48 @@ Deno.serve(async (req) => {
       me.money -= 750; m.id = me.materials.length; me.materials.push(m); me.inv[m.id] = 3;
       db.chat.push({ who: "系統", emoji: "✨", text: `${me.shopName} 花 750 金幣引進了新材料「${m.name}」！`, at: Date.now() });
       await saveDb(db); return send(200, { me: pub(me), material: m });
+    }
+    if (path === "/api/deliverOrder") {
+      const orders = ordersFor(db.recipes, me); const o = orders[+body.index];
+      if (!o) return send(400, { error: "沒有這張訂單" });
+      if (o.done) return send(400, { error: "這張訂單今天交過了" });
+      const idxs = me.products.map((p: any, i: number) => p.name === o.name ? i : -1).filter((i: number) => i >= 0);
+      if (idxs.length < o.qty) return send(400, { error: `還差 ${o.qty - idxs.length} 件「${o.name}」` });
+      idxs.slice(0, o.qty).sort((a: number, b: number) => b - a).forEach((i: number) => me.products.splice(i, 1));
+      me.money += o.reward; me.totalSold = (me.totalSold || 0) + o.reward;
+      me.ordersDone = [...(me.ordersDone || []), daySeed() + "_" + o.index].slice(-30);
+      db.chat.push({ who: "系統", emoji: "📜", text: `${me.shopName} 完成朝廷訂單「${o.name}×${o.qty}」，賞金 ${o.reward} 金幣！`, at: Date.now() });
+      await saveDb(db); return send(200, { me: pub(me), reward: o.reward });
+    }
+    if (path === "/api/buyBranch") {
+      const cost = 2000 * ((me.branches || 0) + 1);
+      if (me.money < cost) return send(400, { error: `金幣不夠，開分店要 ${cost}` });
+      if (!me.branches) me.lastClaim = Date.now();
+      me.money -= cost; me.branches = (me.branches || 0) + 1;
+      db.chat.push({ who: "系統", emoji: "🏬", text: `${me.shopName} 開了第 ${me.branches} 家分店！`, at: Date.now() });
+      await saveDb(db); return send(200, { me: pub(me) });
+    }
+    if (path === "/api/claimIncome") {
+      const amt = pendingIncome(me);
+      if (amt <= 0) return send(400, { error: "還沒有累積收入，等一會兒再來" });
+      me.money += amt; me.lastClaim = Date.now();
+      await saveDb(db); return send(200, { me: pub(me), amount: amt });
+    }
+    if (path === "/api/createGroup") {
+      if (me.money < 2500) return send(400, { error: "金幣不夠，創建集團要 2500" });
+      const gname = String(body.name || "").slice(0, 12);
+      if (!gname) return send(400, { error: "先填集團名" });
+      const mats = cleanMats(body.materials);
+      if (!mats.length) return send(400, { error: "材料生成失敗" });
+      me.money -= 2500; me.groups = me.groups || [];
+      const added: any[] = [];
+      for (const m of mats) {
+        if (me.materials.some((x: any) => x.name === m.name)) continue;
+        m.id = me.materials.length; m.group = gname; me.materials.push(m); me.inv[m.id] = 3; added.push(m);
+      }
+      me.groups.push({ name: gname, theme: String(body.theme || "").slice(0, 30), materials: added.map((m: any) => m.name), at: Date.now() });
+      db.chat.push({ who: "系統", emoji: "🏢", text: `${me.shopName} 創建了集團「${gname}」，進軍新主題：${String(body.theme || "").slice(0, 20)}！`, at: Date.now() });
+      await saveDb(db); return send(200, { me: pub(me), added: added.length });
     }
     if (path === "/api/gift") {
       const target: any = Object.values(db.users).find((u: any) => u.shopName === body.shopName);
